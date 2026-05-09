@@ -1,0 +1,643 @@
+<!--
+  할 일 관리 앱 (Todo Manager)
+  ================================
+  구조:
+    - <head>      : 메타 정보 + 앱 전체 스타일
+    - <body>
+        #app          : 최상위 래퍼
+          #header     : 제목 + 진행률 텍스트 + 진행률 바 + 입력 폼
+          #filters    : 전체 / 업무 / 개인 / 공부 카테고리 필터
+          #congrats   : 100% 달성 시 축하 배너 (평소 숨김)
+          #todo-list  : 할 일 카드 목록 (동적 렌더링)
+          #footer     : 남은 항목 수 + 완료 항목 일괄 삭제
+    - <script>    : 데이터 → 렌더링 → 이벤트 순으로 구성
+
+  데이터 흐름:
+    이벤트 → 액션 함수(state 변경 + saveTasks) → refreshView()
+    refreshView() = renderTasks(currentFilter) + updateProgress() 항상 쌍으로 호출
+
+  저장: localStorage key "todo_tasks"
+-->
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>오늘의 할 일</title>
+  <style>
+    /* ── Reset & Base ─────────────────────────────── */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: #F1F5F9;
+      color: #1E293B;
+      min-height: 100vh;
+      display: flex;
+      justify-content: center;
+      padding: 32px 16px 60px;
+    }
+
+    /* ── Layout ───────────────────────────────────── */
+    #app {
+      width: 100%;
+      max-width: 560px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* ── Header ───────────────────────────────────── */
+    #header {
+      background: #2563EB;
+      border-radius: 20px;
+      padding: 28px 24px 24px;
+      box-shadow: 0 4px 20px rgba(37, 99, 235, 0.3);
+      color: #fff;
+    }
+
+    .header-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      margin-bottom: 16px;
+    }
+
+    #header h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      letter-spacing: -0.5px;
+    }
+
+    #progress-text {
+      font-size: 0.875rem;
+      font-weight: 600;
+      background: rgba(255, 255, 255, 0.2);
+      padding: 4px 12px;
+      border-radius: 20px;
+      white-space: nowrap;
+    }
+
+    /* ── Progress Bar ─────────────────────────────── */
+    #progress-bar-wrap {
+      background: rgba(255, 255, 255, 0.25);
+      border-radius: 99px;
+      height: 8px;
+      margin-bottom: 20px;
+      overflow: hidden;
+    }
+
+    #progress-bar {
+      height: 100%;
+      background: #fff;
+      border-radius: 99px;
+      width: 0%;
+      transition: width 0.5s cubic-bezier(0.4, 0, 0.2, 1);
+    }
+
+    /* ── Input Form ───────────────────────────────── */
+    #todo-form {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    #todo-input {
+      flex: 1;
+      min-width: 0;
+      padding: 11px 14px;
+      border: 2px solid transparent;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      outline: none;
+      background: rgba(255, 255, 255, 0.95);
+      color: #1E293B;
+      transition: border-color 0.2s, background 0.2s;
+    }
+
+    #todo-input::placeholder { color: #94A3B8; }
+    #todo-input:focus {
+      border-color: #93C5FD;
+      background: #fff;
+    }
+
+    /* 빈 입력 shake 효과 */
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%      { transform: translateX(-7px); }
+      40%      { transform: translateX(7px); }
+      60%      { transform: translateX(-4px); }
+      80%      { transform: translateX(4px); }
+    }
+
+    #todo-input.shake {
+      animation: shake 0.4s ease;
+      border-color: #DC2626 !important;
+      background: #FFF5F5;
+    }
+
+    #todo-category {
+      padding: 11px 10px;
+      border: 2px solid transparent;
+      border-radius: 12px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      color: #1E293B;
+      background: rgba(255, 255, 255, 0.95);
+      cursor: pointer;
+      outline: none;
+      transition: border-color 0.2s;
+    }
+
+    #todo-category:focus { border-color: #93C5FD; }
+
+    #todo-form .add-btn {
+      padding: 11px 20px;
+      background: #fff;
+      color: #2563EB;
+      border: none;
+      border-radius: 12px;
+      font-size: 0.95rem;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.2s, transform 0.1s, box-shadow 0.2s;
+    }
+
+    #todo-form .add-btn:hover  { background: #EFF6FF; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+    #todo-form .add-btn:active { transform: scale(0.97); }
+
+    /* ── Category Filter Tabs ─────────────────────── */
+    #filters {
+      display: flex;
+      gap: 8px;
+      background: #fff;
+      border-radius: 14px;
+      padding: 6px;
+      box-shadow: 0 1px 6px rgba(0,0,0,0.06);
+    }
+
+    #filters button {
+      flex: 1;
+      padding: 8px 4px;
+      background: transparent;
+      color: #64748B;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      cursor: pointer;
+      transition: color 0.2s, background 0.2s;
+    }
+
+    #filters button:hover  { color: #2563EB; background: #EFF6FF; }
+    #filters button.active { background: #2563EB; color: #fff; font-weight: 700; }
+
+    /* ── 100% 축하 배너 ───────────────────────────── */
+    #congrats {
+      display: none;
+      background: linear-gradient(135deg, #16A34A, #15803D);
+      color: #fff;
+      border-radius: 14px;
+      padding: 18px 24px;
+      text-align: center;
+      font-size: 1rem;
+      font-weight: 600;
+      box-shadow: 0 4px 16px rgba(22, 163, 74, 0.3);
+      letter-spacing: 0.2px;
+    }
+
+    #congrats.show {
+      display: block;
+      animation: fadeSlideIn 0.4s ease;
+    }
+
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(-8px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* ── Todo List ────────────────────────────────── */
+    #todo-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    /* 빈 상태 메시지 */
+    .empty-message {
+      text-align: center;
+      padding: 48px 16px;
+      color: #94A3B8;
+      font-size: 0.95rem;
+      line-height: 1.8;
+      background: #fff;
+      border-radius: 14px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+    }
+
+    /* ── Todo Card ────────────────────────────────── */
+    .todo-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      background: #fff;
+      border-radius: 14px;
+      padding: 14px 16px;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+      border-left: 4px solid transparent;
+      transition: box-shadow 0.2s, transform 0.15s, opacity 0.2s;
+    }
+
+    .todo-item:hover {
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+      transform: translateY(-1px);
+    }
+
+    /* 완료 항목 — 목록 하단 정렬은 JS sort로 처리 */
+    .todo-item.completed {
+      opacity: 0.55;
+      border-left-color: #16A34A;
+    }
+
+    .todo-item input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: #16A34A;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .category-badge {
+      font-size: 0.72rem;
+      font-weight: 700;
+      padding: 3px 9px;
+      border-radius: 20px;
+      flex-shrink: 0;
+      letter-spacing: 0.2px;
+    }
+
+    .category-badge.업무 { background: #DBEAFE; color: #1D4ED8; }
+    .category-badge.개인 { background: #EDE9FE; color: #7C3AED; }
+    .category-badge.공부 { background: #FED7AA; color: #C2410C; }
+
+    .todo-text {
+      flex: 1;
+      font-size: 0.95rem;
+      line-height: 1.45;
+      word-break: break-word;
+    }
+
+    .todo-item.completed .todo-text {
+      text-decoration: line-through;
+      color: #94A3B8;
+    }
+
+    .item-actions {
+      display: flex;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+
+    .edit-btn, .delete-btn {
+      background: none;
+      border: none;
+      font-size: 1rem;
+      cursor: pointer;
+      padding: 4px 7px;
+      border-radius: 8px;
+      line-height: 1;
+      color: #CBD5E1;
+      transition: color 0.2s, background 0.2s;
+    }
+
+    .edit-btn:hover   { color: #2563EB; background: #EFF6FF; }
+    .delete-btn:hover { color: #DC2626; background: #FEE2E2; }
+
+    /* ── Footer ───────────────────────────────────── */
+    #footer {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 10px 4px;
+    }
+
+    #item-count {
+      font-size: 0.85rem;
+      color: #94A3B8;
+    }
+
+    #clear-completed {
+      background: none;
+      border: none;
+      font-size: 0.85rem;
+      color: #94A3B8;
+      cursor: pointer;
+      padding: 5px 10px;
+      border-radius: 8px;
+      transition: color 0.2s, background 0.2s;
+    }
+
+    #clear-completed:hover { color: #DC2626; background: #FEE2E2; }
+
+    /* ── 반응형 (375px 이상) ──────────────────────── */
+    @media (max-width: 480px) {
+      body { padding: 20px 12px 48px; }
+      #header { padding: 22px 18px 20px; }
+      #header h1 { font-size: 1.3rem; }
+      #todo-input { width: 100%; flex-basis: 100%; }
+      #todo-category { flex: 1; }
+      #todo-form .add-btn { flex: 1; }
+      .todo-item { padding: 12px 12px; gap: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+
+    <header id="header">
+      <div class="header-top">
+        <h1>오늘의 할 일</h1>
+        <span id="progress-text">0 / 0 완료</span>
+      </div>
+      <div id="progress-bar-wrap">
+        <div id="progress-bar"></div>
+      </div>
+      <form id="todo-form">
+        <input id="todo-input" type="text" placeholder="할 일을 입력하세요" autocomplete="off" />
+        <select id="todo-category">
+          <option value="업무">업무</option>
+          <option value="개인">개인</option>
+          <option value="공부">공부</option>
+        </select>
+        <button type="submit" class="add-btn">+ 추가</button>
+      </form>
+    </header>
+
+    <nav id="filters">
+      <button data-filter="전체" class="active">전체</button>
+      <button data-filter="업무">업무</button>
+      <button data-filter="개인">개인</button>
+      <button data-filter="공부">공부</button>
+    </nav>
+
+    <div id="congrats">🎉 모든 할 일을 완료했습니다! 수고하셨어요!</div>
+
+    <main>
+      <ul id="todo-list"></ul>
+    </main>
+
+    <footer id="footer">
+      <span id="item-count">0개 남음</span>
+      <button id="clear-completed">완료 항목 삭제</button>
+    </footer>
+
+  </div>
+
+  <script>
+    // =================================================
+    // 1. 상태 & 상수
+    // =================================================
+    const STORAGE_KEY = 'todo_tasks';
+
+    const SAMPLE_TASKS = [
+      { text: 'PRD 문서 검토',      category: '업무' },
+      { text: '운동 30분',          category: '개인' },
+      { text: 'JavaScript 공부',    category: '공부' },
+    ];
+
+    let tasks         = [];
+    let currentFilter = '전체';
+
+    // =================================================
+    // 2. 데이터 — localStorage + 액션 함수
+    // =================================================
+
+    // LocalStorage에서 tasks 배열 불러오기
+    function loadTasks() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY)) || [];
+      } catch {
+        return [];
+      }
+    }
+
+    // tasks 배열을 LocalStorage에 저장
+    function saveTasks() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+    }
+
+    // 새 할 일 추가 — 성공 시 true 반환
+    function addTask(text, category) {
+      const trimmed = text.trim();
+      if (!trimmed) return false;
+      tasks.push({
+        id: Date.now(),
+        text: trimmed,
+        category: category,
+        completed: false,
+        createdAt: new Date().toISOString(),
+      });
+      saveTasks();
+      return true;
+    }
+
+    // 할 일 텍스트 수정
+    function updateTask(id, newText, category) {
+      const task = tasks.find(t => t.id === id);
+      if (!task) return;
+      const trimmed = newText.trim();
+      if (!trimmed) return;
+      task.text = trimmed;
+      task.category = category;
+      saveTasks();
+    }
+
+    // 할 일 삭제
+    function deleteTask(id) {
+      tasks = tasks.filter(t => t.id !== id);
+      saveTasks();
+    }
+
+    // 완료 상태 토글
+    function toggleComplete(id) {
+      const task = tasks.find(t => t.id === id);
+      if (!task) return;
+      task.completed = !task.completed;
+      saveTasks();
+    }
+
+    // 완료된 항목 일괄 삭제
+    function clearCompleted() {
+      tasks = tasks.filter(t => !t.completed);
+      saveTasks();
+    }
+
+    // =================================================
+    // 3. 렌더링
+    // =================================================
+
+    // 단일 task 객체 → <li> DOM 요소 생성 + 이벤트 바인딩
+    function renderTaskItem(task) {
+      const li = document.createElement('li');
+      li.className = `todo-item${task.completed ? ' completed' : ''}`;
+      li.dataset.id = task.id;
+
+      const checkbox = document.createElement('input');
+      checkbox.type    = 'checkbox';
+      checkbox.checked = task.completed;
+      checkbox.setAttribute('aria-label', '완료 토글');
+      checkbox.addEventListener('change', () => {
+        toggleComplete(task.id);
+        refreshView();
+      });
+
+      const badge = document.createElement('span');
+      badge.className   = `category-badge ${task.category}`;
+      badge.textContent = task.category;
+
+      const text = document.createElement('span');
+      text.className   = 'todo-text';
+      text.textContent = task.text;
+
+      // 수정 버튼 — prompt()로 새 텍스트 입력
+      const editBtn = document.createElement('button');
+      editBtn.className = 'edit-btn';
+      editBtn.setAttribute('aria-label', '수정');
+      editBtn.textContent = '✏️';
+      editBtn.addEventListener('click', () => {
+        const newText = prompt('할 일을 수정하세요', task.text);
+        if (newText === null) return;
+        updateTask(task.id, newText, task.category);
+        refreshView();
+      });
+
+      // 삭제 버튼 — confirm() 확인 후 삭제
+      const deleteBtn = document.createElement('button');
+      deleteBtn.className = 'delete-btn';
+      deleteBtn.setAttribute('aria-label', '삭제');
+      deleteBtn.textContent = '🗑';
+      deleteBtn.addEventListener('click', () => {
+        if (!confirm('정말 삭제하시겠습니까?')) return;
+        deleteTask(task.id);
+        refreshView();
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+      actions.appendChild(editBtn);
+      actions.appendChild(deleteBtn);
+
+      li.appendChild(checkbox);
+      li.appendChild(badge);
+      li.appendChild(text);
+      li.appendChild(actions);
+
+      return li;
+    }
+
+    // 필터에 맞는 tasks를 목록에 렌더링
+    // 완료 항목은 항상 하단으로 정렬
+    function renderTasks(filter) {
+      const list = document.getElementById('todo-list');
+
+      const filtered = (filter === '전체' ? [...tasks] : tasks.filter(t => t.category === filter))
+        .sort((a, b) => a.completed - b.completed);  // 미완료 먼저, 완료 나중
+
+      list.innerHTML = '';
+
+      if (filtered.length === 0) {
+        const empty = document.createElement('li');
+        empty.className   = 'empty-message';
+        empty.textContent = '할 일이 없습니다. 새로운 할 일을 추가해보세요!';
+        list.appendChild(empty);
+        return;
+      }
+
+      filtered.forEach(task => list.appendChild(renderTaskItem(task)));
+    }
+
+    // 완료 수 / 전체 수 계산 → 진행률 바 + 헤더 텍스트 + 축하 배너 업데이트
+    function updateProgress() {
+      const total     = tasks.length;
+      const completed = tasks.filter(t => t.completed).length;
+      const pct       = total === 0 ? 0 : Math.round((completed / total) * 100);
+
+      document.getElementById('progress-text').textContent = `${completed} / ${total} 완료`;
+      document.getElementById('progress-bar').style.width  = `${pct}%`;
+      document.getElementById('item-count').textContent    = `${total - completed}개 남음`;
+
+      // 100% 달성 시 축하 배너 표시
+      const congrats = document.getElementById('congrats');
+      congrats.classList.toggle('show', pct === 100 && total > 0);
+    }
+
+    // renderTasks + updateProgress를 항상 쌍으로 호출하는 진입점
+    function refreshView() {
+      renderTasks(currentFilter);
+      updateProgress();
+    }
+
+    // =================================================
+    // 4. 이벤트 리스너
+    // =================================================
+
+    // 추가 버튼 클릭 / Enter 키
+    document.getElementById('todo-form').addEventListener('submit', e => {
+      e.preventDefault();
+      const input    = document.getElementById('todo-input');
+      const category = document.getElementById('todo-category').value;
+      const added    = addTask(input.value, category);
+
+      if (!added) {
+        // 빈 입력 — shake 효과
+        input.classList.remove('shake');
+        void input.offsetWidth;                         // 애니메이션 재시작을 위한 reflow
+        input.classList.add('shake');
+        input.addEventListener('animationend', () => input.classList.remove('shake'), { once: true });
+        input.focus();
+        return;
+      }
+
+      // 추가 성공 — 입력 초기화 + 포커스 유지
+      input.value = '';
+      input.focus();
+      refreshView();
+    });
+
+    // 필터 탭 클릭 → 활성 탭 변경 + 목록 갱신
+    document.getElementById('filters').addEventListener('click', e => {
+      if (!e.target.matches('button')) return;
+      document.querySelectorAll('#filters button').forEach(btn => btn.classList.remove('active'));
+      e.target.classList.add('active');
+      currentFilter = e.target.dataset.filter;
+      refreshView();
+    });
+
+    // 완료 항목 일괄 삭제
+    document.getElementById('clear-completed').addEventListener('click', () => {
+      if (!tasks.some(t => t.completed)) return;
+      if (!confirm('완료된 항목을 모두 삭제하시겠습니까?')) return;
+      clearCompleted();
+      refreshView();
+    });
+
+    // =================================================
+    // 5. 초기화
+    // =================================================
+    tasks = loadTasks();
+
+    // 첫 실행(localStorage 비어있음) 시 샘플 데이터 삽입
+    if (tasks.length === 0) {
+      SAMPLE_TASKS.forEach(({ text, category }) => addTask(text, category));
+    }
+
+    refreshView();
+  </script>
+</body>
+</html>
