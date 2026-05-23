@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Todo + 메모 앱</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <div id="app">
+
+    <!-- ── 헤더: 제목 + 진행률 + 입력 폼 ── -->
+    <header id="header">
+      <div class="header-top">
+        <div class="header-title">
+          <h1>Todo + 메모</h1>
+          <p class="header-sub">오늘도 하나씩 해내봐요 ✨</p>
+        </div>
+        <div class="progress-badge">
+          <span id="progress-pct">0%</span>
+        </div>
+      </div>
+
+      <!-- 진행률 바 -->
+      <div id="progress-bar-wrap">
+        <div id="progress-bar"><span id="progress-glow"></span></div>
+      </div>
+      <div class="progress-info">
+        <span id="progress-text">0 / 0 완료</span>
+        <span id="item-count">0개 남음</span>
+      </div>
+
+      <!-- Todo 입력 폼 -->
+      <form id="todo-form">
+        <div class="input-row">
+          <input
+            id="todo-input"
+            type="text"
+            placeholder="할 일을 입력하세요 (2자 이상)"
+            autocomplete="off"
+            maxlength="100"
+          />
+          <select id="todo-category">
+            <option value="업무">💼 업무</option>
+            <option value="개인">🏠 개인</option>
+            <option value="공부">📚 공부</option>
+            <option value="기타">📌 기타</option>
+          </select>
+          <!-- 우선순위 선택 (신규) -->
+          <select id="todo-priority">
+            <option value="중요">🔴 중요</option>
+            <option value="보통" selected>🟡 보통</option>
+            <option value="낮음">🔵 낮음</option>
+          </select>
+          <button type="submit" class="btn-add">+ 추가</button>
+        </div>
+        <p id="category-hint"></p>
+        <!-- 입력 글자수 표시 -->
+        <p id="char-count">0 / 100</p>
+      </form>
+    </header>
+
+    <!-- ── 검색창 ── -->
+    <div id="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input
+        id="search-input"
+        type="text"
+        placeholder="제목 또는 메모로 검색... (실시간)"
+        autocomplete="off"
+      />
+      <button id="search-clear" class="btn-search-clear" title="검색어 지우기" aria-label="검색어 지우기">✕</button>
+    </div>
+
+    <!-- ── 카테고리 필터 탭 ── -->
+    <nav id="filters" aria-label="카테고리 필터">
+      <button data-filter="전체"  class="is-active">전체</button>
+      <button data-filter="업무">💼 업무</button>
+      <button data-filter="개인">🏠 개인</button>
+      <button data-filter="공부">📚 공부</button>
+      <button data-filter="기타">📌 기타</button>
+    </nav>
+
+    <!-- ── 우선순위 필터 탭 (신규) ── -->
+    <nav id="priority-filter" aria-label="우선순위 필터">
+      <span class="filter-label">우선순위</span>
+      <button data-pri="전체" class="is-active">전체</button>
+      <button data-pri="중요" class="pri-btn-중요">🔴 중요</button>
+      <button data-pri="보통" class="pri-btn-보통">🟡 보통</button>
+      <button data-pri="낮음" class="pri-btn-낮음">🔵 낮음</button>
+    </nav>
+
+    <!-- ── 100% 달성 축하 배너 ── -->
+    <div id="congrats">
+      <div class="congrats-inner">
+        <div class="congrats-icon">🎉</div>
+        <p class="congrats-title">오늘의 할 일을 모두 완료했습니다!</p>
+        <p class="congrats-sub">정말 수고하셨어요. 내일도 파이팅! 💪</p>
+      </div>
+    </div>
+
+    <!-- ── Todo 목록 ── -->
+    <main>
+      <ul id="todo-list"></ul>
+    </main>
+
+    <!-- ── 푸터: 삭제 버튼 + 통계 ── -->
+    <footer id="footer">
+      <div class="footer-stats" id="footer-stats"></div>
+      <div class="footer-btns">
+        <button id="btn-clear-completed">✓ 완료 삭제</button>
+        <button id="btn-clear-all">🗑 전체 삭제</button>
+      </div>
+    </footer>
+
+  </div><!-- /#app -->
+
+  <!-- ── 커스텀 확인 모달 ── -->
+  <div id="modal-overlay" role="dialog" aria-modal="true">
+    <div id="modal-box">
+      <div class="modal-icon">⚠️</div>
+      <p id="modal-message"></p>
+      <div class="modal-btns">
+        <button id="modal-cancel">취소</button>
+        <button id="modal-confirm">삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── 토스트 컨테이너 ── -->
+  <div id="toast-container" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
